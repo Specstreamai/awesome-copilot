@@ -724,6 +724,7 @@ This project follows the [all-contributors](https://github.com/all-contributors/
 - [VS Code Copilot Customization Documentation](https://code.visualstudio.com/docs/copilot/copilot-customization) - Official Microsoft documentation
 - [GitHub Copilot Chat Documentation](https://code.visualstudio.com/docs/copilot/chat/copilot-chat) - Complete chat feature guide
 - [VS Code Settings](https://code.visualstudio.com/docs/getstarted/settings) - General VS Code configuration guide
+- [SpecStream MCP Server](https://specstream.ai/docs) : Live web search, URL extraction, and 20.45M+ structured CSV datasets across 121 families with verifiable source URLs over MCP and REST.
 
 [⬆ Back to Top](#-awesome-github-copilot)
 
