@@ -10,6 +10,24 @@ deterministic checklists in `.github/copilot-instructions.md` first, then use
 this skill for the editorial and repository-fit judgments that cannot be
 reduced to schema validation.
 
+For plugin additions or updates, use the `awesome-copilot-plugin-review` skill
+at `.github/skills/awesome-copilot-plugin-review/SKILL.md` for the plugin-specific
+admission assessment, alongside the ordinary PR checks here. External plugin
+submission issues and listed-plugin re-reviews can use that skill directly.
+It owns the plugin rubric; do not maintain a second plugin checklist here.
+
+Validate frontmatter as YAML and check the required metadata, not quote style.
+Plain, single-quoted, double-quoted, literal, and folded scalars are all acceptable
+when they parse to values that meet the field's type and content requirements.
+Do not request changes solely because a value is not single-quoted.
+
+For skills, use the [Agent Skills specification](https://agentskills.io/specification)
+for `SKILL.md` structure and field constraints, plus the repository-specific
+checks in `.github/copilot-instructions.md`. General YAML validity does not
+replace the specification: for example, `metadata` must map strings to strings,
+and `allowed-tools` must be a space-separated string, not a sequence. Check
+parsed types and values without imposing a quote style.
+
 ## Review priorities
 
 Review in this order:
@@ -27,9 +45,20 @@ be evaluated according to their source change.
 
 ## Repository fit
 
-Confirm that a submission addresses a specific GitHub Copilot workflow,
-technology, domain constraint, or user problem. Flag contributions that:
+This is **Awesome Copilot, not merely Available in Copilot**. Ask whether we
+would actively recommend the contribution for a distinctive user outcome, not
+just whether it installs, exposes a tool, or contains adequate instructions.
 
+Confirm that a submission addresses a specific GitHub Copilot workflow,
+technology, domain constraint, or user problem.
+
+Repository fit is not limited to coding or other text-based developer tasks.
+Consider the workflows Copilot supports, including image, video, audio, other
+media generation, and creative work where applicable. Modality or non-coding
+use alone is not a reason to reject; require concrete Copilot relevance and
+specific standalone user value.
+
+Flag contributions that:
 - provide generic advice that current models already handle well without
   meaningful uplift (see [Knowledge uplift](#knowledge-uplift))
 - restate an existing resource without a clear differentiator
@@ -41,6 +70,12 @@ Paid or commercial services are not automatically unsuitable. Evaluate whether
 the contribution provides standalone user value and follows the repository's
 guidance for paid-service submissions.
 
+Assess knowledge uplift, provenance, product/vendor-funnel evidence,
+responsible use, and validation appropriate to the workflow independently of
+its modality. Reject marketing-only funnels, paid or credit-based acquisition
+paths without standalone user value, duplicates of native Copilot features,
+and generic content with no meaningful uplift.
+
 ## Knowledge uplift
 
 A resource is only valuable if it changes what the model does. Well-formatted,
@@ -49,9 +84,15 @@ instruction, skill, prompt, hook, or workflow that a PR adds or substantially
 changes:
 
 1. Picture a current frontier model given the same task with no resource
-   loaded. What would it do?
-2. Identify what this resource makes it do differently. The value is that
-   delta, not the content itself.
+   loaded and its ordinary tools available. What would it do?
+2. Compare with a reasonable one-line prompt, such as "preserve behavior and
+   list differences" for a migration. Would that explain the claimed gains?
+3. Identify what the submitted resource makes it do differently beyond those
+   baselines. Cite the shipped instructions, implementation, or data responsible
+   for that delta, not capabilities supplied only by the underlying service.
+
+Use the available evidence for this comparison. Do not invent benchmark
+results or require a new evaluation campaign for every prose resource.
 
 Count as real uplift:
 
@@ -80,9 +121,15 @@ Classify the result as:
 - **high** — most of the content is non-obvious to a capable model
 - **partial** — a useful core surrounded by generic filler
 - **none** — a capable model would behave essentially the same without it
+- **undetermined** — material source or comparison evidence is unavailable,
+  so the reviewer cannot establish the delta
 
 Do not recommend approval when uplift is **none**. For **partial**, ask the
 author to cut the named generic sections and expand the specific ones.
+For **undetermined**, hold the recommendation unless independent evidence
+already warrants declining, and identify the bounded evidence gap.
+Missing access is not proof of no value or an author-fixable defect; do not
+invent an assessment or require a new evaluation campaign to fill the gap.
 
 ## AI-authored submissions
 
@@ -107,10 +154,19 @@ Flag marketing-heavy framing only when there is concrete evidence, such as:
 - links or calls to action that dominate the resource
 - a resource whose primary purpose is acquiring users rather than helping them
   use GitHub Copilot
+- a "free resource → paid connector" structure: a thin or generic resource
+  whose main effect is steering users into the author's service through
+  MCP/connector setup commands, UTM or referral links, or credit-based upsells,
+  including adapted copies where the vendor name was removed but the hook
+  remains. Check the LICENSE copyright holder, `metadata.author`, and the
+  upstream repository README to confirm who owns the content.
 
 Describe the specific evidence and suggest how to refocus the contribution on
 the user problem. Do not infer promotional intent solely because an author is
-associated with a referenced project.
+associated with a referenced project. Connector setup that a useful integration
+genuinely needs, a paid or hosted service, or vendor affiliation alone is not a
+funnel; identify an actual acquisition pattern combined with weak standalone
+value before treating it as one.
 
 ## Duplication and differentiation
 
@@ -141,7 +197,14 @@ appropriate evidence depends on the resource:
   describe
 
 Do not require executable tests for prose-only resources when a realistic
-manual evaluation is more appropriate.
+manual evaluation is more appropriate. An AI-only synthetic evaluation whose
+fixture was built to exercise the resource's own rules, or testing only in a
+non-Copilot harness, is weak evidence on its own.
+
+An improved evaluation harness, new fixtures, or a proposed run is not a new
+result. On a resubmission, distinguish changes to the actual skill/workflow from
+changes to packaging or evaluation infrastructure, and identify what evidence
+addresses the prior rejection.
 
 ## Trusted and automated paths
 
@@ -169,6 +232,11 @@ Avoid vague comments such as "this feels AI-generated," "low quality," or
 
 Do not recommend approval solely because automated checks pass. Human
 maintainers retain final judgment over editorial value and repository fit.
+
+Keep author-facing comments focused on the deciding concern and the smallest
+necessary clarification or correction. Do not prescribe an implementation
+roadmap, promise approval after fixes, or commit the maintainer to future testing
+or implementation work. Keep maintainer-only decisions in the internal review.
 
 ## Review-policy changes
 

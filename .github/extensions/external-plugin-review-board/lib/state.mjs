@@ -1,8 +1,11 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
+import { expectedNotice } from "../../open-pr-board/lib/errors.mjs";
+import { addReviewChecks, ensureChecklist, updateReviewCheck } from "../../shared/review-checklist.mjs";
 
 export const RECOMMENDATIONS = ["straight-reject", "probably-reject", "needs-review", "accept"];
+export const ACCEPT_EVIDENCE_FIELDS = ["repoFacts", "contents", "signals", "commercial"];
 
 export const COLUMNS = [
     { id: "unreviewed", title: "Unreviewed", droppable: true },
@@ -20,7 +23,20 @@ const MANUAL_INTAKE_OVERRIDE_LABEL = "intake-manually-overridden";
 const PENDING_INTAKE_LABELS = ["awaiting-review", "requires-submitter-fixes"];
 
 export function isReadyForApproval(labels) {
-    return labels.includes("ready-for-review") && !labels.some((label) => PENDING_INTAKE_LABELS.includes(label));
+    return reviewBlockedReason(labels) === null;
+}
+
+export function reviewBlockedReason(labels = []) {
+    if (labels.includes("requires-submitter-fixes")) {
+        return "Submitter fixes required. Check the intake feedback on the issue; AI review and approval are unavailable until intake marks it ready-for-review.";
+    }
+    if (labels.some((label) => PENDING_INTAKE_LABELS.includes(label))) {
+        return "Automated intake is pending. AI review and approval are unavailable until intake marks it ready-for-review.";
+    }
+    if (!labels.includes("ready-for-review")) {
+        return "Missing ready-for-review status. AI review and approval are unavailable until intake marks it ready-for-review.";
+    }
+    return null;
 }
 
 // Validated submissions from first-party organizations skip AI triage and land in Accept. Only
@@ -97,6 +113,7 @@ export class BoardStore {
             const raw = await readFile(this.filePath, "utf8");
             const parsed = JSON.parse(raw);
             this.state = { ...emptyState(this.repo), ...parsed, repo: parsed.repo ?? this.repo };
+            for (const item of Object.values(this.state.items)) ensureChecklist(item);
         } catch (error) {
             if (error.code !== "ENOENT") throw error;
         }
@@ -131,7 +148,7 @@ export class BoardStore {
 
     getItem(number) {
         const item = this.state.items[String(number)];
-        if (!item) throw new Error(`Issue #${number} is not on the board. Refresh first.`);
+        if (!item) throw expectedNotice(`Issue #${number} is not on the board. Refresh first.`);
         return item;
     }
 
@@ -146,6 +163,7 @@ export class BoardStore {
             items: items.map((item) => ({
                 ...item,
                 reviewEligible: isReadyForApproval(item.labels ?? []),
+                reviewBlockedReason: reviewBlockedReason(item.labels),
             })),
             history: this.state.history.slice(0, 50),
         };
@@ -159,6 +177,9 @@ export class BoardStore {
         for (const [key, issue] of incoming) {
             const existing = this.state.items[key];
             if (existing) {
+                if (existing.pendingFixesRequest && issue.labels.includes("requires-submitter-fixes")) {
+                    delete existing.pendingFixesRequest;
+                }
                 Object.assign(existing, {
                     title: issue.title,
                     author: issue.author,
@@ -172,6 +193,7 @@ export class BoardStore {
                     ...issue,
                     reviewStatus: "unreviewed",
                     review: null,
+                    checklist: [],
                     manualColumn: null,
                     decision: null,
                     addedAt: new Date().toISOString(),
@@ -261,11 +283,40 @@ export class BoardStore {
                 skipped.push({ number: review.number, reason: `invalid recommendation ${review.recommendation}` });
                 continue;
             }
-            if (item.queueId && review.queueId !== item.queueId) {
+            if (
+                item.reviewStatus !== "queued" ||
+                typeof item.queueId !== "string" ||
+                !item.queueId ||
+                review.queueId !== item.queueId
+            ) {
                 skipped.push({ number: review.number, reason: "stale review result" });
                 continue;
             }
-            const { number, ...rest } = review;
+            if (review.recommendation === "accept") {
+                const missing = ACCEPT_EVIDENCE_FIELDS.filter(
+                    (field) => typeof review[field] !== "string" || !review[field].trim(),
+                );
+                if (missing.length) {
+                    skipped.push({
+                        number: review.number,
+                        reason: `accept requires non-empty evidence fields: ${missing.join(", ")}; use needs-review when evidence is unavailable`,
+                    });
+                    continue;
+                }
+            } else if (typeof review.rationale !== "string" || !review.rationale.trim()) {
+                skipped.push({
+                    number: review.number,
+                    reason: `${review.recommendation} requires a non-empty rationale`,
+                });
+                continue;
+            }
+            try {
+                addReviewChecks(item, review.checkNext);
+            } catch (error) {
+                skipped.push({ number: review.number, reason: error.message });
+                continue;
+            }
+            const { number, checkNext, ...rest } = review;
             item.review = { ...rest, reviewedAt: new Date().toISOString() };
             item.reviewStatus = "reviewed";
             item.manualColumn = null;
@@ -276,6 +327,12 @@ export class BoardStore {
         }
         await this.commit();
         return { recorded, skipped };
+    }
+
+    async updateChecklist(number, changes) {
+        const check = updateReviewCheck(this.getItem(number), changes);
+        await this.commit();
+        return { check };
     }
 
     async moveItem(number, column) {
@@ -304,6 +361,27 @@ export class BoardStore {
         const item = this.getItem(number);
         item.pendingDecision = pendingDecision;
         await this.commit();
+    }
+
+    async recordPendingFixesRequest(number, pendingFixesRequest) {
+        const item = this.getItem(number);
+        item.pendingFixesRequest = pendingFixesRequest;
+        await this.commit();
+    }
+
+    async resolvePendingFixesRequest(number, status) {
+        const item = this.state.items[String(number)];
+        if (!item?.pendingFixesRequest || !(status.labels ?? []).includes("requires-submitter-fixes")) return null;
+        const request = item.pendingFixesRequest;
+        delete item.pendingFixesRequest;
+        await this.commit();
+        return request;
+    }
+
+    async pendingFixesRequestNumbers() {
+        return Object.values(this.state.items)
+            .filter((item) => item.pendingFixesRequest && !item.decision)
+            .map((item) => item.number);
     }
 
     async resolvePendingDecision(number, status) {
